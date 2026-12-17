@@ -85,7 +85,7 @@ namespace Quaver.API.Maps.Parsers.Stepmania
 
         /// <summary>
         /// </summary>
-        public List<StepFileStop> Stops { get; private set; }
+        public List<StepFileStop> Stops { get; private set; } = new List<StepFileStop>();
 
         /// <summary>
         /// </summary>
