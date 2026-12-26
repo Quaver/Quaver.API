@@ -30,6 +30,8 @@ namespace Quaver.API.Maps.Parsers.Stepmania
                     '1' => StepFileChartNoteType.Normal,
                     '2' => StepFileChartNoteType.Head,
                     '3' => StepFileChartNoteType.Tail,
+                    // Rolls have no counterpart in Quaver, so they become long notes like holds
+                    '4' => StepFileChartNoteType.Head,
                     'M' => StepFileChartNoteType.Mine,
                     _ => StepFileChartNoteType.None
                 };

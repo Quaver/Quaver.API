@@ -1,0 +1,25 @@
+#TITLE:Hold and roll;
+#ARTIST:Test;
+#CREDIT:Test;
+#MUSIC:audio.ogg;
+#OFFSET:0.000;
+#SAMPLESTART:0.000;
+#SAMPLELENGTH:0.000;
+#BPMS:0.000=120.000;
+#STOPS:;
+#NOTES:
+     dance-single:
+     :
+     Easy:
+     1:
+     0.000,0.000,0.000,0.000,0.000:
+2000
+0000
+3100
+0000
+,
+0040
+0004
+0003
+0030
+;

@@ -48,6 +48,17 @@ namespace Quaver.API.Tests.Stepmania
         }
 
         [Fact]
+        public void ConvertRollsToLongNotes()
+        {
+            var converter = new StepFile("./Stepmania/Resources/hold-and-roll.sm");
+            var qua = converter.ToQuas().First();
+
+            Assert.True(qua.IsValid());
+            Assert.Equal(new[] { (1, 0, 1000), (2, 1000, 0), (3, 2000, 3500), (4, 2500, 3000) },
+                qua.HitObjects.Select(x => (x.Lane, x.StartTime, x.EndTime)));
+        }
+
+        [Fact]
         public void FailUponBadPath()
         {
             try
