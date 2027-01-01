@@ -9,6 +9,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -19,6 +20,8 @@ using Quaver.API.Helpers;
 using Quaver.API.Maps.Processors.Difficulty;
 using Quaver.API.Maps.Processors.Difficulty.Rulesets.Keys;
 using Quaver.API.Maps.Structures;
+using YamlDotNet.Core;
+using YamlDotNet.Core.Events;
 using YamlDotNet.Serialization;
 
 namespace Quaver.API.Maps
@@ -322,8 +325,40 @@ namespace Quaver.API.Maps
 
         private static ISerializer Serializer =>
             new SerializerBuilder()
+                .ConfigureDefaultValuesHandling(DefaultValuesHandling.OmitDefaults)
+                .WithNewLine("\r\n")
                 .WithTagMapping("!ScrollGroup", typeof(ScrollGroup))
+                .WithTypeConverter(new LegacyFloatConverter())
                 .Build();
+
+        /// <summary>
+        ///     Preserves YamlDotNet 5.x–11.x float serialization (formatting as double)
+        ///     so upgrading to YamlDotNet 12+ does not alter .qua MD5 hashes.
+        /// </summary>
+        private sealed class LegacyFloatConverter : IYamlTypeConverter
+        {
+            public bool Accepts(Type type) => type == typeof(float);
+
+            public object ReadYaml(IParser parser, Type type, ObjectDeserializer rootDeserializer) =>
+                throw new NotSupportedException("LegacyFloatConverter is only intended for serialization.");
+
+            public void WriteYaml(IEmitter emitter, object value, Type type, ObjectSerializer serializer)
+            {
+                var f = (float)value;
+                string formatted;
+
+                if (float.IsNaN(f))
+                    formatted = ".nan";
+                else if (float.IsPositiveInfinity(f))
+                    formatted = ".inf";
+                else if (float.IsNegativeInfinity(f))
+                    formatted = "-.inf";
+                else
+                    formatted = ((double)f).ToString("G17", CultureInfo.InvariantCulture);
+
+                emitter.Emit(new Scalar(AnchorName.Empty, TagName.Empty, formatted, ScalarStyle.Any, true, false));
+            }
+        }
 
         
         public int DetermineMinimumQuaVersion()
