@@ -29,7 +29,8 @@ namespace Quaver.Tools
                                   $"-convertsm <file_path.sm> <output directory>\n" +
                                   $"-changequaids <file_path.qua> <output_path.qua> <map_id> <mapset_id>\n" +
                                   $"-recalculate <user_id> <mode> Recalculates a given user's top 50 scores for a game mode.\n" +
-                                  $"-automod <directory> Runs AutoMod on all files in a .qua directory and returns if there are any issues.");
+                                  $"-automod <directory> Runs AutoMod on all files in a .qua directory and returns if there are any issues.\n" +
+                                  $"-trimqua <file_path.qua> <output_path.qua> [duration_ms] Trims a .qua file to its preview window with SVs removed.");
                 return;
             }
 
@@ -67,6 +68,9 @@ namespace Quaver.Tools
                     break;
                 case "-automod":
                     new AutoModCommand(args).Execute();
+                    break;
+                case "-trimqua":
+                    new TrimQuaCommand(args).Execute();
                     break;
                 default:
                     throw new ArgumentException();
