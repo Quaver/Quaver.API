@@ -158,9 +158,11 @@ namespace Quaver.Tools.Commands
                 return stableRoundTrip ? $"missing: {string.Join(", ", missingFields)}" : null;
             }
 
-            static string[] SplitNormalizedLines(string text) =>
-                text.Replace("\r\n", "\n").TrimEnd('\n').Split('\n');
+            return ClassifyLineDiffs(rawText, serialized);
+        }
 
+        private static string ClassifyLineDiffs(string rawText, string serialized)
+        {
             var rawLines = SplitNormalizedLines(rawText);
             var serLines = SplitNormalizedLines(serialized);
 
@@ -174,15 +176,7 @@ namespace Quaver.Tools.Commands
                 if (rawLines[i] == serLines[i])
                     continue;
 
-                var rawMatch = FloatFieldLine.Match(rawLines[i]);
-                var serMatch = FloatFieldLine.Match(serLines[i]);
-
-                if (!rawMatch.Success || !serMatch.Success || rawMatch.Groups[1].Value != serMatch.Groups[1].Value)
-                    return null;
-
-                if (!float.TryParse(rawMatch.Groups[2].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var rawVal) ||
-                    !float.TryParse(serMatch.Groups[2].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var serVal) ||
-                    rawVal != serVal)
+                if (!AreEquivalentFloatLines(rawLines[i], serLines[i]))
                     return null;
 
                 floatDiffs++;
@@ -190,6 +184,30 @@ namespace Quaver.Tools.Commands
 
             return floatDiffs == 0 ? "line endings/EOF whitespace" : "float precision";
         }
+
+        private static string[] SplitNormalizedLines(string text) =>
+            text.Replace("\r\n", "\n").TrimEnd('\n').Split('\n');
+
+        private static bool AreEquivalentFloatLines(string rawLine, string serLine)
+        {
+            var rawMatch = FloatFieldLine.Match(rawLine);
+            var serMatch = FloatFieldLine.Match(serLine);
+
+            if (!rawMatch.Success || !serMatch.Success)
+                return false;
+
+            if (rawMatch.Groups[1].Value != serMatch.Groups[1].Value)
+                return false;
+
+            if (!TryParseInvariantFloat(rawMatch.Groups[2].Value, out var rawVal) ||
+                !TryParseInvariantFloat(serMatch.Groups[2].Value, out var serVal))
+                return false;
+
+            return rawVal == serVal;
+        }
+
+        private static bool TryParseInvariantFloat(string value, out float result) =>
+            float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out result);
 
         private static List<string> GetMissingLegacyFields(string rawText, Qua qua)
         {
@@ -211,9 +229,8 @@ namespace Quaver.Tools.Commands
         // (CryptoHelper.StringToMd5 uses Encoding.ASCII, which collapses non-ASCII characters).
         private static string ComputeUtf8Md5(string input)
         {
-            using var md5 = MD5.Create();
-            var hashBytes = md5.ComputeHash(Encoding.UTF8.GetBytes(input));
-            return BitConverter.ToString(hashBytes).Replace("-", string.Empty).ToLowerInvariant();
+            var hashBytes = MD5.HashData(Encoding.UTF8.GetBytes(input));
+            return Convert.ToHexString(hashBytes).ToLowerInvariant();
         }
     }
 }

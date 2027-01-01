@@ -16,9 +16,8 @@ namespace Quaver.API.Tests.Quaver
         // (CryptoHelper.StringToMd5 uses Encoding.ASCII, which collapses non-ASCII characters).
         private static string ComputeUtf8Md5(string input)
         {
-            using var md5 = MD5.Create();
-            var hashBytes = md5.ComputeHash(Encoding.UTF8.GetBytes(input));
-            return BitConverter.ToString(hashBytes).Replace("-", string.Empty).ToLowerInvariant();
+            var hashBytes = MD5.HashData(Encoding.UTF8.GetBytes(input));
+            return Convert.ToHexString(hashBytes).ToLowerInvariant();
         }
 
         /// <summary>
