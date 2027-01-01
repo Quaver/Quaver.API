@@ -39,7 +39,7 @@ namespace Quaver.API.Maps.Structures
             get;
             [MoonSharpVisible(false)]
             set;
-        } = DefaultColorRgb;
+        }
 
         [MoonSharpVisible(false)]
         public Color GetColor() =>
