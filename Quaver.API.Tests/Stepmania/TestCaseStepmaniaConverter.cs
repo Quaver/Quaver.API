@@ -55,7 +55,7 @@ namespace Quaver.API.Tests.Stepmania
                 var converter = new StepFile("bad-path-no-file");
                 Assert.NotNull(converter);
             }
-            catch (Exception e)
+            catch (Exception)
             {
                 // passed.
             }

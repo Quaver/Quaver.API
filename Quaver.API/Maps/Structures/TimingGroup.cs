@@ -61,5 +61,13 @@ namespace Quaver.API.Maps.Structures
             if (obj.GetType() != GetType()) return false;
             return Equals((TimingGroup)obj);
         }
+
+        /// <summary>
+        /// </summary>
+        /// <returns></returns>
+        public override int GetHashCode()
+        {
+            return HashCode.Combine(ColorRgb, Hidden);
+        }
     }
 }

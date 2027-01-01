@@ -48,7 +48,7 @@ namespace Quaver.API.Tests.Malody
                 var converter = MalodyFile.Parse("bad-path-no-file");
                 Assert.NotNull(converter);
             }
-            catch (Exception e)
+            catch (Exception)
             {
                 // passed.
             }

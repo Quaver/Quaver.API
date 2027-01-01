@@ -69,7 +69,7 @@ namespace Quaver.Tools.Commands
                     Console.WriteLine($"[{i}] | {map} | {diffCalc.OverallDifficulty}");
                     calculatedMaps.Add(Tuple.Create(i, map.ToString(), diffCalc.OverallDifficulty.ToString(CultureInfo.InvariantCulture)));
                 }
-                catch (Exception e)
+                catch (Exception)
                 {
                     continue;
                 }
