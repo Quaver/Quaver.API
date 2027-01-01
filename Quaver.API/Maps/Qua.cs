@@ -23,6 +23,7 @@ using Quaver.API.Maps.Structures;
 using YamlDotNet.Core;
 using YamlDotNet.Core.Events;
 using YamlDotNet.Serialization;
+using YamlDotNet.Serialization.EventEmitters;
 
 namespace Quaver.API.Maps
 {
@@ -328,8 +329,34 @@ namespace Quaver.API.Maps
                 .ConfigureDefaultValuesHandling(DefaultValuesHandling.OmitDefaults)
                 .WithNewLine("\r\n")
                 .WithTagMapping("!ScrollGroup", typeof(ScrollGroup))
+                .WithEventEmitter(next => new LegacyBackslashQuotingEmitter(next))
                 .WithTypeConverter(new LegacyFloatConverter())
                 .Build();
+
+        /// <summary>
+        ///     Preserves YamlDotNet 5.1.0 single-quoting for scalars starting with a backslash
+        ///     (removed from Emitter.AnalyzeScalar in later versions) so .qua MD5 hashes stay unchanged.
+        /// </summary>
+        private sealed class LegacyBackslashQuotingEmitter : ChainedEventEmitter
+        {
+            public LegacyBackslashQuotingEmitter(IEventEmitter nextEmitter) : base(nextEmitter)
+            {
+            }
+
+            public override void Emit(ScalarEventInfo eventInfo, IEmitter emitter)
+            {
+                if (eventInfo.Source.Type == typeof(string) &&
+                    eventInfo.Style == ScalarStyle.Any &&
+                    eventInfo.Source.Value is string s &&
+                    s.StartsWith("\\", StringComparison.Ordinal) &&
+                    s.IndexOfAny(new[] { '\r', '\n' }) < 0)
+                {
+                    eventInfo.Style = ScalarStyle.SingleQuoted;
+                }
+
+                nextEmitter.Emit(eventInfo, emitter);
+            }
+        }
 
         /// <summary>
         ///     Preserves YamlDotNet 5.x–11.x float serialization (formatting as double)
