@@ -1724,7 +1724,7 @@ namespace Quaver.API.Maps
                 {
                     var elapsed = previewStart - (double)tp.StartTime;
                     var measuresToSkip = Math.Floor(elapsed / measureLength);
-                    var adjusted = (float)(tp.StartTime + measuresToSkip * measureLength - previewStart);
+                    var adjusted = (float)(tp.StartTime + (measuresToSkip * measureLength) - previewStart);
 
                     if (adjusted >= 0f)
                         return 0f;
