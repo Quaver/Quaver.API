@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using MoonSharp.Interpreter;
@@ -56,6 +57,26 @@ namespace Quaver.API.Maps.Structures
             if (ReferenceEquals(this, obj)) return true;
             if (obj.GetType() != GetType()) return false;
             return Equals((ScrollGroup)obj);
+        }
+
+        /// <summary>
+        /// </summary>
+        /// <returns></returns>
+        public override int GetHashCode()
+        {
+            var hashCode = new HashCode();
+            hashCode.Add(base.GetHashCode());
+            hashCode.Add(InitialScrollVelocity);
+
+            if (ScrollVelocities != null)
+                foreach (var sv in ScrollVelocities)
+                    hashCode.Add(sv, SliderVelocityInfo.ByValueComparer);
+
+            if (ScrollSpeedFactors != null)
+                foreach (var ssf in ScrollSpeedFactors)
+                    hashCode.Add(ssf, ScrollSpeedFactorInfo.ByValueComparer);
+
+            return hashCode.ToHashCode();
         }
     }
 }
