@@ -1511,6 +1511,232 @@ namespace Quaver.API.Maps
         }
 
         /// <summary>
+        ///     Returns whether this map has scroll velocities or scroll speed factors
+        ///     (after normalizing SVs if BPM affects scroll velocity).
+        /// </summary>
+        /// <returns></returns>
+        public bool HasScrollVelocities()
+        {
+            Qua normalized;
+
+            if (!BPMDoesNotAffectScrollVelocity && TimingPoints.Count > 0)
+            {
+                normalized = this.DeepClone();
+                normalized.Sort();
+                normalized.NormalizeSVs();
+            }
+            else
+            {
+                normalized = this;
+            }
+
+            foreach (var (_, timingGroup) in normalized.TimingGroups)
+            {
+                if (!(timingGroup is ScrollGroup scrollGroup))
+                    continue;
+
+                if (scrollGroup.ScrollVelocities.Any(x => x.Multiplier > 1.01 || x.Multiplier < 0.99))
+                    return true;
+
+                if (scrollGroup.ScrollSpeedFactors.Any(x => x.Multiplier > 1.01 || x.Multiplier < 0.99))
+                    return true;
+
+                if (scrollGroup.InitialScrollVelocity != 0 &&
+                    (scrollGroup.InitialScrollVelocity > 1.01 || scrollGroup.InitialScrollVelocity < 0.99))
+                    return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        ///     Returns a trimmed copy of this map containing only basic metadata, timing points,
+        ///     and hit objects within the preview window shifted to start at 0ms, with all SVs removed.
+        ///     <see cref="Tags"/> is set to "1" if the original map has scroll velocities, or "0" otherwise.
+        /// </summary>
+        /// <param name="durationMs">Length of the preview window in milliseconds (defaults to 10000ms).</param>
+        /// <returns></returns>
+        public Qua TrimToPreview(int durationMs = 10000)
+        {
+            if (durationMs <= 0)
+                throw new ArgumentOutOfRangeException(nameof(durationMs), "Preview duration must be greater than zero.");
+
+            var source = this.DeepClone();
+            source.Sort();
+
+            var hasSv = source.HasScrollVelocities();
+
+            var previewStart = Math.Max(0, source.SongPreviewTime);
+            var previewEnd = previewStart + durationMs;
+            var trimmedHitObjects = ExtractPreviewHitObjects(source.HitObjects, previewStart, durationMs);
+            var trimmedTimingPoints = ExtractPreviewTimingPoints(source.TimingPoints, previewStart, previewEnd);
+
+            var trimmed = new Qua
+            {
+                MapId = source.MapId,
+                MapSetId = source.MapSetId,
+                Mode = source.Mode,
+                Title = source.Title,
+                Artist = source.Artist,
+                Creator = source.Creator,
+                DifficultyName = source.DifficultyName,
+                Tags = hasSv ? "1" : "0",
+                SongPreviewTime = 0,
+                LegacyLNRendering = source.LegacyLNRendering,
+                HasScratchKey = source.HasScratchKey,
+                BPMDoesNotAffectScrollVelocity = true,
+                InitialScrollVelocity = 1,
+                TimingPoints = trimmedTimingPoints,
+                HitObjects = trimmedHitObjects
+            };
+
+            trimmed.Sort();
+            trimmed.QuaVersion = trimmed.DetermineMinimumQuaVersion();
+
+            return trimmed;
+        }
+
+        private static List<HitObjectInfo> ExtractPreviewHitObjects(List<HitObjectInfo> hitObjects, int previewStart, int durationMs)
+        {
+            var previewEnd = previewStart + durationMs;
+            var result = new List<HitObjectInfo>();
+
+            foreach (var ho in hitObjects)
+            {
+                if (ho.StartTime > previewEnd)
+                    break;
+
+                if (ho.StartTime >= previewStart)
+                {
+                    var startTime = ho.StartTime - previewStart;
+                    var endTime = 0;
+
+                    if (ho.IsLongNote)
+                    {
+                        var clampedEnd = Math.Min(ho.EndTime, previewEnd) - previewStart;
+                        if (clampedEnd > startTime)
+                            endTime = clampedEnd;
+                    }
+
+                    result.Add(new HitObjectInfo
+                    {
+                        StartTime = startTime,
+                        Lane = ho.Lane,
+                        EndTime = endTime,
+                        HitSound = HitSounds.Normal,
+                        Type = ho.Type,
+                        EditorLayer = 0,
+                        KeySounds = new List<KeySoundInfo>(),
+                        TimingGroup = DefaultScrollGroupId
+                    });
+                }
+                else if (ho.IsLongNote && ho.EndTime > previewStart)
+                {
+                    var endTime = Math.Min(ho.EndTime, previewEnd) - previewStart;
+
+                    result.Add(new HitObjectInfo
+                    {
+                        StartTime = 0,
+                        Lane = ho.Lane,
+                        EndTime = endTime,
+                        HitSound = HitSounds.Normal,
+                        Type = ho.Type,
+                        EditorLayer = 0,
+                        KeySounds = new List<KeySoundInfo>(),
+                        TimingGroup = DefaultScrollGroupId
+                    });
+                }
+            }
+
+            return result;
+        }
+
+        private static List<TimingPointInfo> ExtractPreviewTimingPoints(List<TimingPointInfo> timingPoints, int previewStart, int previewEnd)
+        {
+            var result = new List<TimingPointInfo>();
+
+            if (timingPoints.Count == 0)
+                return result;
+
+            var activeIndex = timingPoints.IndexAtTime(previewStart);
+
+            if (activeIndex != -1)
+            {
+                var activeTp = timingPoints[activeIndex];
+                var adjustedStartTime = AdjustLeadingTimingPointStartTime(activeTp, previewStart);
+
+                result.Add(new TimingPointInfo
+                {
+                    StartTime = adjustedStartTime,
+                    Bpm = activeTp.Bpm,
+                    Signature = activeTp.Signature,
+                    Hidden = activeTp.Hidden
+                });
+            }
+
+            for (var i = activeIndex + 1; i < timingPoints.Count; i++)
+            {
+                var tp = timingPoints[i];
+
+                if (tp.StartTime > previewEnd)
+                    break;
+
+                var shiftedStartTime = tp.StartTime - previewStart;
+                if (shiftedStartTime == 0f)
+                    shiftedStartTime = 0f;
+
+                result.Add(new TimingPointInfo
+                {
+                    StartTime = shiftedStartTime,
+                    Bpm = tp.Bpm,
+                    Signature = tp.Signature,
+                    Hidden = tp.Hidden
+                });
+            }
+
+            if (result.Count == 0)
+            {
+                var firstTp = timingPoints[0];
+                result.Add(new TimingPointInfo
+                {
+                    StartTime = 0,
+                    Bpm = firstTp.Bpm,
+                    Signature = firstTp.Signature,
+                    Hidden = firstTp.Hidden
+                });
+            }
+
+            return result;
+        }
+
+        private static float AdjustLeadingTimingPointStartTime(TimingPointInfo tp, int previewStart)
+        {
+            if (tp.StartTime >= previewStart)
+                return 0f;
+
+            var signature = tp.Signature == 0 ? TimeSignature.Quadruple : tp.Signature;
+
+            if (tp.Bpm > 0 && !float.IsInfinity(tp.Bpm) && !float.IsNaN(tp.Bpm))
+            {
+                var measureLength = (60000.0 / tp.Bpm) * (int)signature;
+
+                if (measureLength > 0 && !double.IsInfinity(measureLength) && !double.IsNaN(measureLength))
+                {
+                    var elapsed = previewStart - (double)tp.StartTime;
+                    var measuresToSkip = Math.Floor(elapsed / measureLength);
+                    var adjusted = (float)(tp.StartTime + measuresToSkip * measureLength - previewStart);
+
+                    if (adjusted >= 0f)
+                        return 0f;
+
+                    return adjusted;
+                }
+            }
+
+            return 0f;
+        }
+
+        /// <summary>
         ///     Returns the path of the file background. If no background exists, it will return null.
         /// </summary>
         /// <returns></returns>

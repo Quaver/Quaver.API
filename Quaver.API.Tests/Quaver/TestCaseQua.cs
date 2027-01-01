@@ -343,5 +343,243 @@ namespace Quaver.API.Tests.Quaver
                 Assert.True(quaNormalized.EqualByValue(quaNormalized2), $"Expected {test} to normalized to remain the same after serialization and parsing.");
             }
         }
+
+        [Fact]
+        public void TrimToPreviewStripsMetadataAndSvsAndShiftsTimestamps()
+        {
+            var qua = new Qua
+            {
+                AudioFile = "audio.mp3",
+                BackgroundFile = "bg.jpg",
+                BannerFile = "banner.png",
+                MapId = 123,
+                MapSetId = 456,
+                Mode = GameMode.Keys4,
+                Title = "Test Song",
+                Artist = "Test Artist",
+                Source = "Test Album",
+                Tags = "old tags",
+                Creator = "Test Creator",
+                DifficultyName = "Hard",
+                Description = "Some description",
+                Genre = "Electronic",
+                SongPreviewTime = 10000,
+                LegacyLNRendering = true,
+                HasScratchKey = true,
+                BPMDoesNotAffectScrollVelocity = true,
+                InitialScrollVelocity = 1f
+            };
+
+            qua.EditorLayers.Add(new EditorLayerInfo { Name = "Layer 1" });
+            qua.Bookmarks.Add(new BookmarkInfo { StartTime = 12000, Note = "Drop" });
+            qua.CustomAudioSamples.Add(new CustomAudioSampleInfo { Path = "hit.wav" });
+            qua.SoundEffects.Add(new SoundEffectInfo { StartTime = 11000, Sample = 1, Volume = 80 });
+
+            // Measure length = 500ms * 4 = 2000ms.
+            // Measures at 500, 2500, 4500, 6500, 8500, 10500...
+            // Shifted by -10000 -> leading timing point should be at -1500ms.
+            qua.TimingPoints.Add(new TimingPointInfo { StartTime = 500, Bpm = 120, Signature = TimeSignature.Quadruple });
+            qua.TimingPoints.Add(new TimingPointInfo { StartTime = 15000, Bpm = 180, Signature = TimeSignature.Triple });
+            qua.TimingPoints.Add(new TimingPointInfo { StartTime = 25000, Bpm = 200, Signature = TimeSignature.Quadruple });
+
+            qua.SliderVelocities.Add(new SliderVelocityInfo { StartTime = 2000, Multiplier = 2.5f });
+            qua.ScrollSpeedFactors.Add(new ScrollSpeedFactorInfo { StartTime = 12000, Multiplier = 0.5f });
+            qua.TimingGroups["custom"] = new ScrollGroup
+            {
+                ScrollVelocities = { new SliderVelocityInfo { StartTime = 11000, Multiplier = 3.0f } }
+            };
+
+            // Before preview
+            qua.HitObjects.Add(new HitObjectInfo { StartTime = 2000, Lane = 1 });
+            // LN spanning into preview start (should clamp StartTime to 0, EndTime to 2000)
+            qua.HitObjects.Add(new HitObjectInfo { StartTime = 9000, EndTime = 12000, Lane = 2 });
+            // Regular note inside preview with keysound, custom timing group, editor layer, and mine type
+            qua.HitObjects.Add(new HitObjectInfo
+            {
+                StartTime = 11000,
+                Lane = 3,
+                Type = HitObjectType.Mine,
+                EditorLayer = 1,
+                TimingGroup = "custom",
+                KeySounds = new List<KeySoundInfo> { new KeySoundInfo { Sample = 1, Volume = 80 } }
+            });
+            // LN spanning past preview end (should clamp EndTime to 10000)
+            qua.HitObjects.Add(new HitObjectInfo { StartTime = 18000, EndTime = 22000, Lane = 4 });
+            // After preview
+            qua.HitObjects.Add(new HitObjectInfo { StartTime = 21000, Lane = 1 });
+
+            var originalClone = qua.DeepClone();
+            var trimmed = qua.TrimToPreview(10000);
+
+            // Original Qua should not be mutated
+            Assert.True(qua.EqualByValue(originalClone));
+
+            // Basic metadata preserved, extraneous metadata stripped
+            Assert.Equal(123, trimmed.MapId);
+            Assert.Equal(456, trimmed.MapSetId);
+            Assert.Equal(GameMode.Keys4, trimmed.Mode);
+            Assert.Equal("Test Song", trimmed.Title);
+            Assert.Equal("Test Artist", trimmed.Artist);
+            Assert.Equal("Test Creator", trimmed.Creator);
+            Assert.Equal("Hard", trimmed.DifficultyName);
+            Assert.True(trimmed.LegacyLNRendering);
+            Assert.True(trimmed.HasScratchKey);
+            Assert.Equal(0, trimmed.SongPreviewTime);
+            Assert.Equal("1", trimmed.Tags);
+
+            Assert.Null(trimmed.AudioFile);
+            Assert.Null(trimmed.BackgroundFile);
+            Assert.Null(trimmed.BannerFile);
+            Assert.Null(trimmed.Source);
+            Assert.Null(trimmed.Description);
+            Assert.Null(trimmed.Genre);
+            Assert.Empty(trimmed.EditorLayers);
+            Assert.Empty(trimmed.Bookmarks);
+            Assert.Empty(trimmed.CustomAudioSamples);
+            Assert.Empty(trimmed.SoundEffects);
+
+            // All SVs, SSFs, and custom timing groups removed
+            Assert.True(trimmed.BPMDoesNotAffectScrollVelocity);
+            Assert.Equal(1f, trimmed.InitialScrollVelocity);
+            Assert.Empty(trimmed.SliderVelocities);
+            Assert.Empty(trimmed.ScrollSpeedFactors);
+            Assert.Equal(2, trimmed.TimingGroups.Count);
+            Assert.Empty(trimmed.GlobalScrollGroup.ScrollVelocities);
+            Assert.Empty(trimmed.GlobalScrollGroup.ScrollSpeedFactors);
+            Assert.False(trimmed.HasScrollVelocities());
+
+            // Timing points trimmed and shifted with phase preserved
+            Assert.Equal(2, trimmed.TimingPoints.Count);
+            Assert.Equal(-1500f, trimmed.TimingPoints[0].StartTime);
+            Assert.Equal(120f, trimmed.TimingPoints[0].Bpm);
+            Assert.Equal(TimeSignature.Quadruple, trimmed.TimingPoints[0].Signature);
+            Assert.Equal(5000f, trimmed.TimingPoints[1].StartTime);
+            Assert.Equal(180f, trimmed.TimingPoints[1].Bpm);
+            Assert.Equal(TimeSignature.Triple, trimmed.TimingPoints[1].Signature);
+
+            // Hit objects trimmed, shifted, clamped, and stripped of keysounds/groups/layers
+            Assert.Equal(3, trimmed.HitObjects.Count);
+            Assert.Equal(0, trimmed.HitObjects[0].StartTime);
+            Assert.Equal(2000, trimmed.HitObjects[0].EndTime);
+            Assert.Equal(2, trimmed.HitObjects[0].Lane);
+
+            Assert.Equal(1000, trimmed.HitObjects[1].StartTime);
+            Assert.Equal(0, trimmed.HitObjects[1].EndTime);
+            Assert.Equal(3, trimmed.HitObjects[1].Lane);
+            Assert.Equal(HitObjectType.Mine, trimmed.HitObjects[1].Type);
+            Assert.Equal(0, trimmed.HitObjects[1].EditorLayer);
+            Assert.Equal(Qua.DefaultScrollGroupId, trimmed.HitObjects[1].TimingGroup);
+            Assert.Empty(trimmed.HitObjects[1].KeySounds);
+
+            Assert.Equal(8000, trimmed.HitObjects[2].StartTime);
+            Assert.Equal(10000, trimmed.HitObjects[2].EndTime);
+            Assert.Equal(4, trimmed.HitObjects[2].Lane);
+
+            // Must be valid and round-trip through Serialize/Parse with checkValidity: true
+            Assert.True(trimmed.IsValid());
+            var serialized = trimmed.Serialize();
+            var reparsed = Qua.Parse(Encoding.UTF8.GetBytes(serialized), true);
+            Assert.True(reparsed.IsValid());
+            Assert.Equal("1", reparsed.Tags);
+            Assert.Equal(3, reparsed.HitObjects.Count);
+            Assert.Equal(2, reparsed.TimingPoints.Count);
+            Assert.Empty(reparsed.SliderVelocities);
+        }
+
+        [Fact]
+        public void TrimToPreviewDetectsSvsCorrectly()
+        {
+            // Case 1: No SVs (constant BPM, SV multiplier within [0.99, 1.01]) -> Tags = "0"
+            var noSvQua = new Qua
+            {
+                Mode = GameMode.Keys4,
+                BPMDoesNotAffectScrollVelocity = true,
+                InitialScrollVelocity = 1f
+            };
+            noSvQua.TimingPoints.Add(new TimingPointInfo { StartTime = 0, Bpm = 120 });
+            noSvQua.TimingPoints.Add(new TimingPointInfo { StartTime = 5000, Bpm = 180 });
+            noSvQua.SliderVelocities.Add(new SliderVelocityInfo { StartTime = 1000, Multiplier = 1.0f });
+            noSvQua.SliderVelocities.Add(new SliderVelocityInfo { StartTime = 2000, Multiplier = 1.005f });
+            noSvQua.SliderVelocities.Add(new SliderVelocityInfo { StartTime = 3000, Multiplier = 0.995f });
+            noSvQua.HitObjects.Add(new HitObjectInfo { StartTime = 1000, Lane = 1 });
+
+            var trimmedNoSv = noSvQua.TrimToPreview();
+            Assert.Equal("0", trimmedNoSv.Tags);
+            Assert.True(trimmedNoSv.IsValid());
+
+            // Case 2: Denormalized BPM change (BPM affects SV) -> Tags = "1"
+            var bpmSvQua = new Qua
+            {
+                Mode = GameMode.Keys4,
+                BPMDoesNotAffectScrollVelocity = false
+            };
+            bpmSvQua.TimingPoints.Add(new TimingPointInfo { StartTime = 0, Bpm = 120 });
+            bpmSvQua.TimingPoints.Add(new TimingPointInfo { StartTime = 5000, Bpm = 180 });
+            bpmSvQua.HitObjects.Add(new HitObjectInfo { StartTime = 1000, Lane = 1 });
+            bpmSvQua.HitObjects.Add(new HitObjectInfo { StartTime = 15000, Lane = 2 });
+
+            var trimmedBpmSv = bpmSvQua.TrimToPreview();
+            Assert.Equal("1", trimmedBpmSv.Tags);
+            Assert.True(trimmedBpmSv.IsValid());
+
+            // Case 3: SV only in a custom scroll group -> Tags = "1"
+            var customGroupSvQua = new Qua
+            {
+                Mode = GameMode.Keys4,
+                BPMDoesNotAffectScrollVelocity = true,
+                InitialScrollVelocity = 1f
+            };
+            customGroupSvQua.TimingPoints.Add(new TimingPointInfo { StartTime = 0, Bpm = 150 });
+            customGroupSvQua.TimingGroups["g1"] = new ScrollGroup
+            {
+                ScrollVelocities = { new SliderVelocityInfo { StartTime = 20000, Multiplier = 0.5f } }
+            };
+            customGroupSvQua.HitObjects.Add(new HitObjectInfo { StartTime = 1000, Lane = 1 });
+
+            var trimmedCustomGroupSv = customGroupSvQua.TrimToPreview();
+            Assert.Equal("1", trimmedCustomGroupSv.Tags);
+            Assert.True(trimmedCustomGroupSv.IsValid());
+
+            // Case 4: SSF only -> Tags = "1"
+            var ssfQua = new Qua
+            {
+                Mode = GameMode.Keys4,
+                BPMDoesNotAffectScrollVelocity = true,
+                InitialScrollVelocity = 1f
+            };
+            ssfQua.TimingPoints.Add(new TimingPointInfo { StartTime = 0, Bpm = 150 });
+            ssfQua.ScrollSpeedFactors.Add(new ScrollSpeedFactorInfo { StartTime = 20000, Multiplier = 1.5f });
+            ssfQua.HitObjects.Add(new HitObjectInfo { StartTime = 1000, Lane = 1 });
+
+            var trimmedSsf = ssfQua.TrimToPreview();
+            Assert.Equal("1", trimmedSsf.Tags);
+            Assert.True(trimmedSsf.IsValid());
+        }
+
+        [Fact]
+        public void TrimToPreviewReturnsEmptyHitObjectsWhenPreviewWindowEmpty()
+        {
+            var qua = new Qua
+            {
+                Mode = GameMode.Keys4,
+                SongPreviewTime = 50000,
+                BPMDoesNotAffectScrollVelocity = true,
+                InitialScrollVelocity = 1f
+            };
+            qua.TimingPoints.Add(new TimingPointInfo { StartTime = 0, Bpm = 120 });
+            qua.HitObjects.Add(new HitObjectInfo { StartTime = 3000, Lane = 1 });
+            qua.HitObjects.Add(new HitObjectInfo { StartTime = 6000, Lane = 2 });
+            qua.HitObjects.Add(new HitObjectInfo { StartTime = 20000, Lane = 3 });
+
+            var trimmed = qua.TrimToPreview(10000);
+
+            Assert.Empty(trimmed.HitObjects);
+            Assert.Single(trimmed.TimingPoints);
+            Assert.Equal("0", trimmed.Tags);
+
+            var reparsed = Qua.Parse(Encoding.UTF8.GetBytes(trimmed.Serialize()), false);
+            Assert.Empty(reparsed.HitObjects);
+            Assert.Single(reparsed.TimingPoints);
+        }
     }
 }
