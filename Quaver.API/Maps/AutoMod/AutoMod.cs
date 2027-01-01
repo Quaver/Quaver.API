@@ -469,7 +469,8 @@ namespace Quaver.API.Maps.AutoMod
 
             try
             {
-                using (var codec = SKCodec.Create(path))
+                using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                using (var codec = SKCodec.Create(stream))
                 {
                     if (codec == null)
                         return false;
