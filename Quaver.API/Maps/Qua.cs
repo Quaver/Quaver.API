@@ -9,6 +9,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -19,7 +20,10 @@ using Quaver.API.Helpers;
 using Quaver.API.Maps.Processors.Difficulty;
 using Quaver.API.Maps.Processors.Difficulty.Rulesets.Keys;
 using Quaver.API.Maps.Structures;
+using YamlDotNet.Core;
+using YamlDotNet.Core.Events;
 using YamlDotNet.Serialization;
+using YamlDotNet.Serialization.EventEmitters;
 
 namespace Quaver.API.Maps
 {
@@ -322,8 +326,66 @@ namespace Quaver.API.Maps
 
         private static ISerializer Serializer =>
             new SerializerBuilder()
+                .ConfigureDefaultValuesHandling(DefaultValuesHandling.OmitDefaults)
+                .WithNewLine("\r\n")
                 .WithTagMapping("!ScrollGroup", typeof(ScrollGroup))
+                .WithEventEmitter(next => new LegacyBackslashQuotingEmitter(next))
+                .WithTypeConverter(new LegacyFloatConverter())
                 .Build();
+
+        /// <summary>
+        ///     Preserves YamlDotNet 5.1.0 single-quoting for scalars starting with a backslash
+        ///     (removed from Emitter.AnalyzeScalar in later versions) so .qua MD5 hashes stay unchanged.
+        /// </summary>
+        private sealed class LegacyBackslashQuotingEmitter : ChainedEventEmitter
+        {
+            public LegacyBackslashQuotingEmitter(IEventEmitter nextEmitter) : base(nextEmitter)
+            {
+            }
+
+            public override void Emit(ScalarEventInfo eventInfo, IEmitter emitter)
+            {
+                if (eventInfo.Source.Type == typeof(string) &&
+                    eventInfo.Style == ScalarStyle.Any &&
+                    eventInfo.Source.Value is string s &&
+                    s.StartsWith("\\", StringComparison.Ordinal) &&
+                    s.IndexOfAny(new[] { '\r', '\n' }) < 0)
+                {
+                    eventInfo.Style = ScalarStyle.SingleQuoted;
+                }
+
+                nextEmitter.Emit(eventInfo, emitter);
+            }
+        }
+
+        /// <summary>
+        ///     Preserves YamlDotNet 5.x–11.x float serialization (formatting as double)
+        ///     so upgrading to YamlDotNet 12+ does not alter .qua MD5 hashes.
+        /// </summary>
+        private sealed class LegacyFloatConverter : IYamlTypeConverter
+        {
+            public bool Accepts(Type type) => type == typeof(float);
+
+            public object ReadYaml(IParser parser, Type type, ObjectDeserializer rootDeserializer) =>
+                throw new NotSupportedException("LegacyFloatConverter is only intended for serialization.");
+
+            public void WriteYaml(IEmitter emitter, object value, Type type, ObjectSerializer serializer)
+            {
+                var f = (float)value;
+                string formatted;
+
+                if (float.IsNaN(f))
+                    formatted = ".nan";
+                else if (float.IsPositiveInfinity(f))
+                    formatted = ".inf";
+                else if (float.IsNegativeInfinity(f))
+                    formatted = "-.inf";
+                else
+                    formatted = ((double)f).ToString("G17", CultureInfo.InvariantCulture);
+
+                emitter.Emit(new Scalar(AnchorName.Empty, TagName.Empty, formatted, ScalarStyle.Any, true, false));
+            }
+        }
 
         
         public int DetermineMinimumQuaVersion()

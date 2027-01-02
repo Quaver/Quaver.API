@@ -30,7 +30,8 @@ namespace Quaver.Tools
                                   $"-changequaids <file_path.qua> <output_path.qua> <map_id> <mapset_id>\n" +
                                   $"-recalculate <user_id> <mode> Recalculates a given user's top 50 scores for a game mode.\n" +
                                   $"-automod <directory> Runs AutoMod on all files in a .qua directory and returns if there are any issues.\n" +
-                                  $"-trimqua <file_path.qua> <output_path.qua> [duration_ms] Trims a .qua file to its preview window with SVs removed.");
+                                  $"-trimqua <file_path.qua> <output_path.qua> [duration_ms] Trims a .qua file to its preview window with SVs removed.\n" +
+                                  $"-checkquahash <directory> [limit] Checks if reserializing mapid-hash.qua files changes their MD5 hash.");
                 return;
             }
 
@@ -71,6 +72,9 @@ namespace Quaver.Tools
                     break;
                 case "-trimqua":
                     new TrimQuaCommand(args).Execute();
+                    break;
+                case "-checkquahash":
+                    new CheckQuaHashCommand(args).Execute();
                     break;
                 default:
                     throw new ArgumentException();
